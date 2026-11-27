@@ -1,0 +1,7 @@
+[tool.poe.tasks]
+"db:generate" = "alembic revision --autogenerate -m"
+"db:migrate" = "alembic upgrade head"
+"db:rollback" = "alembic downgrade -1"
+
+"dev" = "python -m uvicorn app.main:app --reload"
+"start" = "python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4"
