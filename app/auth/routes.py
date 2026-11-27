@@ -2,10 +2,14 @@ import os
 import jwt
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pwdlib import PasswordHash
 from pydantic import BaseModel
 from uuid import uuid4, UUID
+from sqlalchemy.orm import Session
+from app.database import get_db
+from app.models import User
+from sqlalchemy.exc import IntegrityError
 
 
 load_dotenv()
@@ -37,33 +41,48 @@ class RegisterResponse(BaseModel):
     
 
 @router.post("/register", status_code=201, response_model=RegisterResponse)
-def register(data:RegisterRequest):
-    if data.email in users_db:
+def register(data:RegisterRequest, db: Session = Depends(get_db)):
+
+    user = db.query(User).filter(User.email == data.email).first()
+
+    if user:
         raise HTTPException(409, "Email already registered.")
 
-    users_db[data.email] = {
-        "id": uuid4(),
-        "name":data.name,
-        "email":data.email,
-        "password": password_hash.hash(data.password),
-    }
+    new_user = User(
+        name=data.name,
+        email=data.email,
+        password= password_hash.hash(data.password),
+    )
+
+    db.add(new_user)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+    db.refresh(new_user)
 
     return {
         "message":"User registered successfully.",
-        "user": users_db[data.email]
+        "user": {
+            "id": new_user.id,
+            "name":new_user.name,
+            "email":new_user.email
+        }
     }
 
 @router.post("/login")
-def login(data:LoginRequest):
+def login(data:LoginRequest, db:Session = Depends(get_db)):
 
-    user = users_db.get(data.email)
+    user = db.query(User).filter(User.email == data.email).first()
 
-    if not user or not password_hash.verify(data.password, user["password"]):
+    if not user or not password_hash.verify(data.password, user.password):
         raise HTTPException(401, "Invalid email or password.")
 
     token = jwt.encode(
         {
-            "sub": user["email"],
+            "sub": user.email,
         },
         JWT_SECRET,
     )
